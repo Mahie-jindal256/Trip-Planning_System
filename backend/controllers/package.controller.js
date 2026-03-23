@@ -1,16 +1,7 @@
 import Package from "../models/package.model.js";
-import braintree from "braintree";
 import dotenv from "dotenv";
 import Booking from "../models/booking.model.js";
 dotenv.config();
-
-//payment gateway
-var gateway = new braintree.BraintreeGateway({
-  environment: braintree.Environment.Sandbox,
-  merchantId: process.env.BRAINTREE_MERCHANT_ID,
-  publicKey: process.env.BRAINTREE_PUBLIC_KEY,
-  privateKey: process.env.BRAINTREE_PRIVATE_KEY,
-});
 
 //create package
 export const createPackage = async (req, res) => {
@@ -96,23 +87,61 @@ export const getPackages = async (req, res) => {
     }
 
     const sort = req.query.sort || "createdAt";
-
     const order = req.query.order || "desc";
 
-    const packages = await Package.find({
+    // Build filter object
+    let filter = {
       $or: [
         { packageName: { $regex: searchTerm, $options: "i" } },
         { packageDestination: { $regex: searchTerm, $options: "i" } },
       ],
       packageOffer: offer,
-    })
+    };
+
+    // Add price range filter
+    if (req.query.minPrice || req.query.maxPrice) {
+      filter.packageDiscountPrice = {};
+      if (req.query.minPrice) {
+        filter.packageDiscountPrice.$gte = parseFloat(req.query.minPrice);
+      }
+      if (req.query.maxPrice) {
+        filter.packageDiscountPrice.$lte = parseFloat(req.query.maxPrice);
+      }
+    }
+
+    // Add accommodation filter
+    if (req.query.accommodation) {
+      filter.packageAccommodation = new RegExp(req.query.accommodation, "i");
+    }
+
+    // Add transportation filter
+    if (req.query.transportation) {
+      filter.packageTransportation = new RegExp(req.query.transportation, "i");
+    }
+
+    // Add meals filter
+    if (req.query.meals) {
+      filter.packageMeals = new RegExp(req.query.meals, "i");
+    }
+
+    // Add days filter
+    if (req.query.days) {
+      filter.packageDays = parseInt(req.query.days);
+    }
+
+    const packages = await Package.find(filter)
       .sort({ [sort]: order })
       .limit(limit)
       .skip(startIndex);
+
+    // Get total count for pagination
+    const total = await Package.countDocuments(filter);
+
     if (packages) {
       return res.status(200).send({
         success: true,
         packages,
+        total,
       });
     } else {
       return res.status(500).send({
@@ -122,6 +151,10 @@ export const getPackages = async (req, res) => {
     }
   } catch (error) {
     console.log(error);
+    return res.status(500).send({
+      success: false,
+      message: "Error fetching packages",
+    });
   }
 };
 
@@ -182,18 +215,3 @@ export const deletePackage = async (req, res) => {
   }
 };
 
-//payment gateway api
-//token
-export const braintreeTokenController = async (req, res) => {
-  try {
-    gateway.clientToken.generate({}, function (err, response) {
-      if (err) {
-        res.status(500).send(err);
-      } else {
-        res.send(response);
-      }
-    });
-  } catch (error) {
-    console.log(error);
-  }
-};
